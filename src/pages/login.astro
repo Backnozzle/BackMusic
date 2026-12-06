@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import AuthForm from "../components/AuthForm";
+
+if (Astro.locals.user) {
+    return Astro.redirect("/");
+}
+---
+
+<BaseLayout title="Iniciar sesión — BackMusic">
+    <AuthForm client:load />
+</BaseLayout>

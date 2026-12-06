@@ -1,0 +1,81 @@
+---
+import "../styles/global.css";
+import NavbarDock from "../components/NavbarDock";
+import FooterEditorial from "../components/FooterEditorial.astro";
+import { db } from "../core/db";
+import { userProfiles } from "../core/db/schema";
+import { eq } from "drizzle-orm";
+
+interface Props {
+    title?: string;
+}
+
+const { title = "BackMusic · Archivo Musical" } = Astro.props;
+const currentUser = Astro.locals.user;
+
+let profileSlug: string | null = null;
+let avatarUrl: string | null = null;
+
+if (currentUser) {
+    const [profile] = await db
+        .select({
+            username: userProfiles.username,
+            avatarUrl: userProfiles.avatarUrl,
+        })
+        .from(userProfiles)
+        .where(eq(userProfiles.userId, currentUser.id))
+        .limit(1);
+
+    const nameSlug = currentUser.name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+    profileSlug = nameSlug || profile?.username || null;
+    avatarUrl = profile?.avatarUrl || currentUser.image || null;
+}
+
+const profileHref = profileSlug ? `/u/${profileSlug}` : "/login";
+---
+
+<!doctype html>
+<html lang="es" id="top" class="scroll-smooth">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{title}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+    </head>
+    <body class="min-h-screen flex flex-col">
+        <NavbarDock
+            client:load
+            user={
+                currentUser
+                    ? {
+                          name: currentUser.name,
+                          profileSlug,
+                          avatarUrl,
+                      }
+                    : null
+            }
+            currentPath={Astro.url.pathname}
+        />
+
+        <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-24 pb-8">
+            <slot />
+        </main>
+
+        <FooterEditorial profileHref={profileHref} />
+    </body>
+</html>

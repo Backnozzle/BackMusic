@@ -1,0 +1,120 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import ProfileView from "../components/ProfileView";
+import { db } from "../core/db";
+import {
+    userProfiles,
+    user,
+    userFavorites,
+    userFollows,
+    albumRatings,
+    albumsCache,
+} from "../core/db/schema";
+import { and, desc, eq, sql } from "drizzle-orm";
+
+const { username } = Astro.params;
+if (!username) return Astro.redirect("/");
+
+const [profileData] = await db
+    .select({
+        userId: userProfiles.userId,
+        username: userProfiles.username,
+        avatarUrl: userProfiles.avatarUrl,
+        location: userProfiles.location,
+        bio: userProfiles.bio,
+        instagramUrl: userProfiles.instagramUrl,
+        spotifyUrl: userProfiles.spotifyUrl,
+        websiteUrl: userProfiles.websiteUrl,
+        name: user.name,
+    })
+    .from(userProfiles)
+    .innerJoin(user, eq(userProfiles.userId, user.id))
+    .where(eq(userProfiles.username, username))
+    .limit(1);
+
+if (!profileData) {
+    return Astro.redirect("/");
+}
+
+const currentUser = Astro.locals.user;
+
+const [allFavorites, ratings, [followersRow], [followingRow], followCheck] =
+    await Promise.all([
+        db
+            .select()
+            .from(userFavorites)
+            .where(eq(userFavorites.userId, profileData.userId))
+            .orderBy(desc(userFavorites.createdAt)),
+        db
+            .select({
+                ratingId: albumRatings.id,
+                finalScore: albumRatings.finalScore,
+                status: albumRatings.status,
+                reviewText: albumRatings.reviewText,
+                updatedAt: albumRatings.updatedAt,
+                itunesId: albumsCache.itunesId,
+                title: albumsCache.title,
+                artistName: albumsCache.artistName,
+                coverUrl: albumsCache.coverUrl,
+                releaseYear: albumsCache.releaseYear,
+                genre: albumsCache.genre,
+            })
+            .from(albumRatings)
+            .innerJoin(albumsCache, eq(albumRatings.albumId, albumsCache.id))
+            .where(eq(albumRatings.userId, profileData.userId))
+            .orderBy(desc(albumRatings.updatedAt)),
+        db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(userFollows)
+            .where(eq(userFollows.followingId, profileData.userId)),
+        db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(userFollows)
+            .where(eq(userFollows.followerId, profileData.userId)),
+        currentUser
+            ? db
+                  .select()
+                  .from(userFollows)
+                  .where(
+                      and(
+                          eq(userFollows.followerId, currentUser.id),
+                          eq(userFollows.followingId, profileData.userId),
+                      ),
+                  )
+                  .limit(1)
+            : Promise.resolve([]),
+    ]);
+
+const top5 = allFavorites.filter((f) => f.tier === "top5");
+const likes = allFavorites.filter((f) => f.tier === "like");
+---
+
+<BaseLayout title={`@${profileData.username} — BackMusic`}>
+    <ProfileView
+        client:load
+        profile={{
+            userId: profileData.userId,
+            username: profileData.username,
+            name: profileData.name,
+            avatarUrl: profileData.avatarUrl || "",
+            location: profileData.location || "",
+            bio: profileData.bio || "",
+            instagramUrl: profileData.instagramUrl || "",
+            spotifyUrl: profileData.spotifyUrl || "",
+            websiteUrl: profileData.websiteUrl || "",
+        }}
+        top5={top5}
+        likes={likes}
+        ratings={ratings.map((r) => ({
+            ...r,
+            updatedAt: r.updatedAt.toISOString(),
+        }))}
+        followersCount={followersRow?.count ?? 0}
+        followingCount={followingRow?.count ?? 0}
+        isOwnProfile={Boolean(
+            currentUser && currentUser.id === profileData.userId,
+        )}
+        isFollowingInitial={followCheck.length > 0}
+        isLoggedIn={Boolean(currentUser)}
+    />
+</BaseLayout>

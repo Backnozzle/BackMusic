@@ -1,16 +1,23 @@
 ---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CatalogSearch from "../components/CatalogSearch";
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<BaseLayout title="BackMusic — Archivo y Crítica Musical">
+    <section class="text-center max-w-2xl mx-auto pt-4 pb-10 animate-fade-up">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F2EDF5] border border-[#9E85AB]/35 text-xs font-semibold text-[#7B6189] mb-5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#9E85AB]"></span>
+            <span>Diario de escucha · Pista por pista</span>
+        </div>
+        <h1 class="font-display text-4xl sm:text-6xl text-[#20202E] leading-[1.08] tracking-tight mb-4">
+            Cada álbum tiene una{" "}
+            <span class="italic text-[#7B6189]">arquitectura</span> propia.
+        </h1>
+        <p class="text-sm sm:text-base text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
+            Evalúa canciones individualmente, descubre el arco real de tus
+            discos favoritos y exporta fichas visuales de colección.
+        </p>
+    </section>
+
+    <CatalogSearch client:load />
+</BaseLayout>

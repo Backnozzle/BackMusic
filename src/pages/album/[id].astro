@@ -1,0 +1,78 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import AlbumRater from "../../modules/ratings/AlbumRater";
+import { getOrCacheAlbum } from "../../modules/catalog/itunes.service";
+import { db } from "../../core/db";
+import {
+    albumRatings,
+    trackRatings,
+    userFavorites,
+} from "../../core/db/schema";
+import { and, eq } from "drizzle-orm";
+
+const { id } = Astro.params;
+if (!id) return Astro.redirect("/");
+
+const album = await getOrCacheAlbum(id);
+if (!album) return Astro.redirect("/");
+
+const { user } = Astro.locals;
+
+let initialRating = null;
+let initialTrackRatings: any[] = [];
+let initialLiked = false;
+
+if (user) {
+    const [[rating], [likeRow]] = await Promise.all([
+        db
+            .select()
+            .from(albumRatings)
+            .where(
+                and(
+                    eq(albumRatings.userId, user.id),
+                    eq(albumRatings.albumId, album.id),
+                ),
+            )
+            .limit(1),
+        db
+            .select()
+            .from(userFavorites)
+            .where(
+                and(
+                    eq(userFavorites.userId, user.id),
+                    eq(userFavorites.tier, "like"),
+                    eq(userFavorites.entityType, "album"),
+                    eq(userFavorites.externalId, album.itunesId),
+                ),
+            )
+            .limit(1),
+    ]);
+
+    initialLiked = Boolean(likeRow);
+
+    if (rating) {
+        initialRating = {
+            manualAdjustment: rating.manualAdjustment,
+            reviewText: rating.reviewText,
+            status: rating.status,
+            finalScore: rating.finalScore,
+        };
+
+        initialTrackRatings = await db
+            .select()
+            .from(trackRatings)
+            .where(eq(trackRatings.ratingId, rating.id));
+    }
+}
+---
+
+<BaseLayout title={`${album.title} — ${album.artistName} | BackMusic`}>
+    <AlbumRater
+        client:load
+        album={album}
+        initialRating={initialRating}
+        initialTrackRatings={initialTrackRatings}
+        initialFavorited={initialLiked}
+        isLoggedIn={Boolean(user)}
+    />
+</BaseLayout>

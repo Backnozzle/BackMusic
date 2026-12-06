@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-base: #FAF9FC;
+    --bg-surface: #FFFFFF;
+    --bg-tinted: #F2EDF5;
+    --ink-dark: #20202E;
+    --ink-dark-elevated: #2B2B3D;
+    --accent-primary: #9E85AB;
+    --accent-deep: #7B6189;
+    --accent-soft: rgba(158, 133, 171, 0.14);
+    --border-subtle: rgba(32, 32, 46, 0.09);
+    --border-accent: rgba(158, 133, 171, 0.42);
+    --text-primary: #20202E;
+    --text-secondary: #58556B;
+    --text-muted: #8B879E;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 85% 40% at 50% -10%, rgba(158, 133, 171, 0.16), transparent),
+      radial-gradient(circle at 90% 85%, rgba(158, 133, 171, 0.08), transparent 45%);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-variation-settings: "SOFT" 50, "WONK" 1;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 10px 30px -12px rgba(32, 32, 46, 0.08), 0 2px 6px -2px rgba(32, 32, 46, 0.04);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.28s ease,
+              box-shadow 0.28s ease;
+}
+
+.card-surface-hover:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-accent);
+  box-shadow: 0 20px 38px -14px rgba(32, 32, 46, 0.14), 0 4px 12px -4px rgba(158, 133, 171, 0.2);
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

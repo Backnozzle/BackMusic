@@ -1,0 +1,125 @@
+---
+interface Props {
+    profileHref?: string;
+}
+
+const { profileHref = "/login" } = Astro.props;
+const currentYear = new Date().getFullYear();
+
+const navItems = [
+    {
+        label: "EXPLORAR",
+        href: "/",
+        tilt: "-rotate-[5deg]",
+        offset: "ml-2",
+        color: "text-[#B9A4C4]",
+    },
+    {
+        label: "ARCHIVO",
+        href: profileHref,
+        tilt: "-rotate-[3deg]",
+        offset: "ml-0",
+        color: "text-[#D6C7DF]",
+    },
+    {
+        label: "BUSCAR",
+        href: "/#buscador",
+        tilt: "-rotate-[6deg]",
+        offset: "ml-5",
+        color: "text-[#9E85AB]",
+    },
+    {
+        label: "SUBIR",
+        href: "#top",
+        tilt: "-rotate-[4deg]",
+        offset: "ml-3",
+        color: "text-[#C8B5D3]",
+    },
+];
+---
+
+<footer class="relative mt-24 bg-[#20202E] text-[#F5F3F8] overflow-hidden select-none border-t border-white/10">
+    <!-- Franja diagonal superior sutil -->
+    <div class="h-2 w-full bg-gradient-to-r from-[#7B6189] via-[#9E85AB] to-[#20202E]"></div>
+
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-12 items-center">
+            <!-- Izquierda: Identidad BackMusic -->
+            <div class="md:col-span-5 space-y-4">
+                <a href="/" class="inline-flex items-center gap-3.5 group">
+                    <div class="w-11 h-11 rounded-full bg-[#171722] border border-[#9E85AB]/45 flex items-center justify-center shadow-lg transition-transform duration-700 group-hover:rotate-180">
+                        <div class="w-7 h-7 rounded-full border border-white/10 flex items-center justify-center">
+                            <div class="w-3 h-3 rounded-full bg-[#9E85AB] flex items-center justify-center">
+                                <span class="w-1 h-1 rounded-full bg-[#20202E]"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <span class="font-display text-3xl sm:text-4xl tracking-tight leading-none text-[#F5F3F8]">
+                        Back<span class="italic text-[#9E85AB]">Music</span>
+                    </span>
+                </a>
+
+                <p class="text-sm text-[#B8B3C7] leading-relaxed max-w-sm">
+                    Tu archivo personal de música. Escucha con atención,
+                    califica disco a disco y guarda tus reseñas.
+                </p>
+
+                <p class="text-xs text-[#8B879E] pt-2">
+                    © {currentYear} BackMusic · Todos los derechos reservados
+                </p>
+            </div>
+
+            <!-- Derecha: Menú apilado con cuña diagonal estilo Persona 3 Reload -->
+            <nav
+                aria-label="Navegación del pie de página"
+                class="md:col-span-7 flex flex-col items-start md:items-end justify-center"
+            >
+                <div class="flex flex-col items-start -space-y-2.5 sm:-space-y-3.5 py-3 pr-4">
+                    {navItems.map((item) => (
+                        <a
+                            href={item.href}
+                            class={`p3r-menu-item group relative inline-block px-4 py-0.5 transition-transform duration-200 ease-out hover:scale-110 hover:translate-x-2 hover:z-30 ${item.tilt} ${item.offset}`}
+                        >
+                            <!-- Cuña diagonal que aparece al hacer hover -->
+                            <span
+                                aria-hidden="true"
+                                class="p3r-wedge pointer-events-none absolute -inset-x-5 -inset-y-1.5 opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 ease-out"
+                            >
+                                <!-- Sombra desplazada color acento -->
+                                <span class="p3r-shape absolute inset-0 translate-x-1.5 translate-y-1.5 bg-[#9E85AB]"></span>
+                                <!-- Cuña blanca principal -->
+                                <span class="p3r-shape absolute inset-0 bg-[#F5F3F8]"></span>
+                            </span>
+
+                            <!-- Texto de impacto con corte bicolor dinámico sobre la cuña -->
+                            <span
+                                class={`p3r-font relative z-10 block text-3xl sm:text-5xl tracking-tighter uppercase leading-[0.92] transition-colors duration-150 ${item.color} group-hover:text-[#D94E4E]`}
+                            >
+                                {item.label}
+                            </span>
+                        </a>
+                    ))}
+                </div>
+            </nav>
+        </div>
+    </div>
+</footer>
+
+<style>
+    .p3r-font {
+        font-family: "Archivo Black", sans-serif;
+        font-style: italic;
+        letter-spacing: -0.04em;
+    }
+
+    /* Geometría triangular / cuña asimétrica inspirada en el HUD de P3R */
+    .p3r-shape {
+        clip-path: polygon(0% 82%, 100% 0%, 92% 76%);
+    }
+
+    /* Efecto de contraste partido: negro sobre la cuña blanca y rojo/acento fuera de ella */
+    .p3r-menu-item:hover .p3r-font {
+        text-shadow: -2px 2px 0px rgba(32, 32, 46, 0.9);
+    }
+</style>
