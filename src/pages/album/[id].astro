@@ -10,69 +10,79 @@ import {
 } from "../../core/db/schema";
 import { and, eq } from "drizzle-orm";
 
+export const prerender = false;
+
 const { id } = Astro.params;
 if (!id) return Astro.redirect("/");
 
-const album = await getOrCacheAlbum(id);
-if (!album) return Astro.redirect("/");
-
-const { user } = Astro.locals;
-
-let initialRating = null;
-let initialTrackRatings: any[] = [];
-let initialLiked = false;
-
-if (user) {
-    const [[rating], [likeRow]] = await Promise.all([
-        db
-            .select()
-            .from(albumRatings)
-            .where(
-                and(
-                    eq(albumRatings.userId, user.id),
-                    eq(albumRatings.albumId, album.id),
-                ),
-            )
-            .limit(1),
-        db
-            .select()
-            .from(userFavorites)
-            .where(
-                and(
-                    eq(userFavorites.userId, user.id),
-                    eq(userFavorites.tier, "like"),
-                    eq(userFavorites.entityType, "album"),
-                    eq(userFavorites.externalId, album.itunesId),
-                ),
-            )
-            .limit(1),
-    ]);
-
-    initialLiked = Boolean(likeRow);
-
-    if (rating) {
-        initialRating = {
-            manualAdjustment: rating.manualAdjustment,
-            reviewText: rating.reviewText,
-            status: rating.status,
-            finalScore: rating.finalScore,
-        };
-
-        initialTrackRatings = await db
-            .select()
-            .from(trackRatings)
-            .where(eq(trackRatings.ratingId, rating.id));
-    }
+let album: any = null;
+try {
+    album = await getOrCacheAlbum(id);
+} catch (err) {
+    console.error("Error en getOrCacheAlbum:", err);
 }
+
+if (!album) {
+    return Astro.redirect("/");
+}
+
+const currentUser = Astro.locals.user;
+
+const [existingRatingRows, existingFavoriteRows] = await Promise.all([
+    currentUser
+        ? db
+              .select()
+              .from(albumRatings)
+              .where(
+                  and(
+                      eq(albumRatings.userId, currentUser.id),
+                      eq(albumRatings.albumId, album.id),
+                  ),
+              )
+              .limit(1)
+        : Promise.resolve([]),
+    currentUser
+        ? db
+              .select()
+              .from(userFavorites)
+              .where(
+                  and(
+                      eq(userFavorites.userId, currentUser.id),
+                      eq(userFavorites.tier, "like"),
+                      eq(userFavorites.externalId, album.itunesId),
+                  ),
+              )
+              .limit(1)
+        : Promise.resolve([]),
+]);
+
+const existingRating = existingRatingRows[0] ?? null;
+
+const existingTracks = existingRating
+    ? await db
+          .select()
+          .from(trackRatings)
+          .where(eq(trackRatings.ratingId, existingRating.id))
+    : [];
 ---
 
 <BaseLayout title={`${album.title} — ${album.artistName} | BackMusic`}>
     <AlbumRater
         client:load
-        album={album}
-        initialRating={initialRating}
-        initialTrackRatings={initialTrackRatings}
-        initialFavorited={initialLiked}
-        isLoggedIn={Boolean(user)}
+        album={{
+            id: album.id,
+            itunesId: album.itunesId,
+            title: album.title,
+            artistName: album.artistName,
+            artistItunesId: album.artistItunesId ?? null,
+            coverUrl: album.coverUrl,
+            releaseYear: album.releaseYear,
+            genre: album.genre,
+            tracks: album.tracks,
+        }}
+        initialRating={existingRating}
+        initialTrackRatings={existingTracks}
+        initialFavorited={existingFavoriteRows.length > 0}
+        isLoggedIn={Boolean(currentUser)}
     />
 </BaseLayout>

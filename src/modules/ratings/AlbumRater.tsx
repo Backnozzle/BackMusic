@@ -15,8 +15,11 @@ import {
   Headphones,
   Clock,
   SlidersHorizontal,
+  Disc3,
+  ArrowUpRight,
 } from 'lucide-react';
 import type { CachedTrack } from '../../core/db/schema';
+import type { AlbumEditorialContext } from '../catalog/albumContext.service';
 import { formatCleanScore } from '../../core/utils/formatScore';
 import StarRating10 from '../../components/StarRating10';
 import ShareCardModal from '../share-card/ShareCardModal';
@@ -35,6 +38,7 @@ interface AlbumRaterProps {
     itunesId: string;
     title: string;
     artistName: string;
+    artistItunesId?: string | null;
     coverUrl: string;
     releaseYear: number | null;
     genre: string | null;
@@ -49,6 +53,7 @@ interface AlbumRaterProps {
   initialTrackRatings: InitialTrackRating[];
   initialFavorited: boolean;
   isLoggedIn: boolean;
+  editorial?: AlbumEditorialContext;
 }
 
 export default function AlbumRater({
@@ -57,12 +62,37 @@ export default function AlbumRater({
   initialTrackRatings,
   initialFavorited,
   isLoggedIn,
+  editorial,
 }: AlbumRaterProps) {
   const trackMap = new Map(initialTrackRatings.map((t) => [t.trackNumber, t]));
 
   const [activeTab, setActiveTab] = useState<'quick' | 'tracks'>(
     initialTrackRatings.length > 0 ? 'tracks' : 'quick'
   );
+
+  const [editorialData, setEditorialData] = useState<AlbumEditorialContext | null>(
+    editorial ?? null
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      itunesId: album.itunesId,
+      title: album.title,
+      artistName: album.artistName,
+      ...(album.artistItunesId ? { artistItunesId: album.artistItunesId } : {}),
+      ...(album.genre ? { genre: album.genre } : {}),
+    });
+
+    fetch(`/api/album-context?${params.toString()}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setEditorialData(data);
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [album.itunesId, album.title, album.artistName, album.artistItunesId, album.genre]);
 
   const [tracksState, setTracksState] = useState(
     album.tracks.map((t) => {
@@ -333,14 +363,24 @@ export default function AlbumRater({
             {album.artistName}
           </p>
 
-          {/* Descripción editorial del álbum */}
-          <p className="mt-3 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed max-w-2xl">
-            Lanzamiento de <strong className="font-semibold text-[#20202E]">{album.artistName}</strong>
-            {album.releaseYear ? ` publicado en ${album.releaseYear}` : ''}, catalogado dentro de{' '}
-            <span className="text-[#7B6189] font-medium">{album.genre || 'Música'}</span> con un
-            recorrido de {album.tracks.length} canciones
-            {totalMinutes > 0 ? ` (${totalMinutes} minutos de duración total)` : ''}.
-          </p>
+          {editorialData?.summary ? (
+            <div className="mt-3 max-w-2xl animate-fade-up">
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                {editorialData.summary}
+              </p>
+              {editorialData.sourceUrl && (
+                <a
+                  href={editorialData.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 mt-1 text-[11px] font-medium text-[#7B6189] hover:underline"
+                >
+                  <span>Fuente: Wikipedia</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+          ) : null}
 
           {/* Calificación directa en la card principal */}
           <div className="mt-4 flex flex-col sm:flex-row items-center justify-center md:justify-start gap-3">
@@ -388,7 +428,7 @@ export default function AlbumRater({
               className="px-4 py-2 rounded-xl bg-[#20202E] hover:bg-[#2F2F42] text-xs font-semibold text-[#F5F3F8] flex items-center gap-2 transition-all shadow-sm cursor-pointer"
             >
               <Video className="w-4 h-4 text-[#9E85AB]" />
-              <span>Video TikTok</span>
+              <span>Video</span>
             </button>
           </div>
         </div>
@@ -475,20 +515,27 @@ export default function AlbumRater({
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <button
                       type="button"
-                      disabled={!track.previewUrl}
-                      onClick={() => togglePreview(track.trackNumber, track.previewUrl)}
-                      aria-label={`Escuchar muestra de ${track.title}`}
-                      className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all shrink-0 cursor-pointer disabled:opacity-30 ${
-                        isPlayingThis
-                          ? 'bg-[#20202E] text-[#9E85AB] border-[#20202E]'
-                          : 'bg-[#FAF9FC] border-[var(--border-subtle)] text-[#7B6189] hover:bg-[#20202E] hover:text-[#9E85AB]'
+                      title="Canción favorita del álbum"
+                      onClick={() => {
+                        const isAlreadyFav = track.tag === 'favorite';
+                        setTracksState((prev) =>
+                          prev.map((t) => {
+                            if (t.trackNumber === track.trackNumber) {
+                              return { ...t, tag: isAlreadyFav ? 'none' : 'favorite' };
+                            }
+                            return t.tag === 'favorite' ? { ...t, tag: 'none' } : t;
+                          })
+                        );
+                      }}
+                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                        track.tag === 'favorite'
+                          ? 'bg-[#F2EDF5] border-[#9E85AB] text-[#7B6189]'
+                          : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
                       }`}
                     >
-                      {isPlayingThis ? (
-                        <Pause className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5 ml-0.5" />
-                      )}
+                      <Star
+                        className={`w-3.5 h-3.5 ${track.tag === 'favorite' ? 'fill-current' : ''}`}
+                      />
                     </button>
 
                     <div className="min-w-0 flex-1">
@@ -502,7 +549,6 @@ export default function AlbumRater({
                       </div>
                       <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
                         {formatDuration(track.durationMs)}
-                        {isPlayingThis && ''}
                       </span>
                     </div>
                   </div>
@@ -714,6 +760,63 @@ export default function AlbumRater({
           </form>
         </aside>
       </div>
+
+      {/* SECCIÓN INFERIOR: ÁLBUMES RELACIONADOS / MÁS DEL ARTISTA */}
+      {editorialData && editorialData.relatedAlbums.length > 0 && (
+        <section className="mt-14 pt-10 border-t border-[var(--border-subtle)] animate-fade-up">
+          <div className="flex items-end justify-between mb-6">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189] flex items-center gap-1.5">
+                <Disc3 className="w-3.5 h-3.5" />
+                Continuar explorando
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl text-[#20202E] mt-0.5">
+                Más de {album.artistName} y afines
+              </h2>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+            {editorialData.relatedAlbums.map((rel, index) => (
+              <a
+                key={rel.itunesId}
+                href={`/album/${rel.itunesId}`}
+                style={{ animationDelay: `${index * 60}ms` }}
+                className="group relative card-surface rounded-2xl p-3 flex flex-col transition-all duration-300 ease-out hover:-translate-y-2 hover:shadow-[0_18px_35px_-12px_rgba(32,32,46,0.22)] hover:border-[#9E85AB]/60 animate-fade-up"
+              >
+                {/* Carátula con zoom y acento esquina al hover */}
+                <div className="relative aspect-square rounded-xl overflow-hidden bg-[#F2EDF5] mb-3">
+                  <img
+                    src={rel.coverUrl}
+                    alt={rel.title}
+                    loading="lazy"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#20202E]/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-between p-2.5">
+                    <span className="font-mono-tabular text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#20202E]/90 text-[#9E85AB]">
+                      {rel.releaseYear ?? '—'}
+                    </span>
+                    <span className="w-6 h-6 rounded-full bg-[#F5F3F8] text-[#20202E] flex items-center justify-center translate-y-2 group-hover:translate-y-0 transition-transform duration-300">
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+
+                <h3 className="font-display text-base text-[#20202E] leading-snug line-clamp-1 group-hover:text-[#7B6189] transition-colors">
+                  {rel.title}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                  {rel.artistName}
+                </p>
+                <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                  <span>{rel.releaseYear ?? '—'}</span>
+                  <span>{rel.trackCount} tracks</span>
+                </div>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
 
       <ShareCardModal
         isOpen={shareOpen}

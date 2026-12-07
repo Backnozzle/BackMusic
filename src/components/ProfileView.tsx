@@ -418,11 +418,9 @@ export default function ProfileView({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
-                  Top 5 Favourites · Identidad Musical
+                  Tu top 5 Álbumes · Identidad Musical
                 </h2>
-                {isOwnProfile && (
-                  <span className="text-[11px] text-[#7B6189]">Elige entre tus álbumes calificados</span>
-                )}
+
               </div>
 
               <div className="grid grid-cols-5 gap-2.5 sm:gap-3.5">

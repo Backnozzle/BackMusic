@@ -88,11 +88,30 @@ export default function NavbarDock({ user, currentPath }: NavbarDockProps) {
   }, [quickQuery, quickSearchOpen]);
 
   const handleSignOut = async () => {
-    await fetch('/api/auth/sign-out', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    window.location.href = '/';
+    try {
+      const res = await fetch('/api/auth/sign-out', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+
+      if (res.ok) {
+        window.location.replace('/login');
+        return;
+      }
+
+      // Fallback si Better Auth espera petición sin Content-Type JSON
+      await fetch('/api/auth/sign-out', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      window.location.replace('/login');
+    } catch {
+      window.location.reload();
+    }
   };
 
   const openQuickSearch = () => {
@@ -183,7 +202,7 @@ export default function NavbarDock({ user, currentPath }: NavbarDockProps) {
                 type="button"
                 onClick={handleSignOut}
                 title="Cerrar sesión"
-                className="p-2 rounded-full text-[#8B879E] hover:text-rose-300 hover:bg-white/5 transition-colors cursor-pointer"
+                className="p-2 rounded-full text-[#8B879E] hover:text-red-400 hover:bg-white/5 transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
