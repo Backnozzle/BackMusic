@@ -1,0 +1,108 @@
+---
+import { desc, eq, sql } from "drizzle-orm";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CatalogSearch from "../components/CatalogSearch";
+import { db } from "../core/db";
+import { albumsCache, albumRatings } from "../core/db/schema";
+import { formatCleanScore } from "../core/utils/formatScore";
+
+export const prerender = false;
+
+const initialQuery = Astro.url.searchParams.get("q")?.trim() || "";
+
+// Cargar discos del catálogo local (priorizando los que tienen menos reseñas para descubrir)
+const discoverRows = await db
+    .select({
+        itunesId: albumsCache.itunesId,
+        title: albumsCache.title,
+        artistName: albumsCache.artistName,
+        coverUrl: albumsCache.coverUrl,
+        releaseYear: albumsCache.releaseYear,
+        genre: albumsCache.genre,
+        avgScore: sql<number | null>`avg(${albumRatings.finalScore})`,
+        ratingsCount: sql<number>`count(${albumRatings.id})::int`,
+    })
+    .from(albumsCache)
+    .leftJoin(albumRatings, eq(albumRatings.albumId, albumsCache.id))
+    .groupBy(albumsCache.id)
+    .orderBy(sql`count(${albumRatings.id}) asc`, desc(albumsCache.id))
+    .limit(12);
+
+const QUICK_TAGS = [
+    { label: "Lanzamientos 2026", query: "2026" },
+    { label: "Indie & Dream Pop", query: "dream pop" },
+    { label: "Rock Alternativo", query: "alternative rock" },
+    { label: "Hip-Hop", query: "hip hop" },
+    { label: "Electrónica", query: "electronic" },
+    { label: "Jazz & Soul", query: "jazz" },
+    { label: "Shoegaze", query: "shoegaze" },
+    { label: "City Pop", query: "city pop" },
+];
+---
+
+<BaseLayout title="Explorar Catálogo — BackMusic">
+    <div class="space-y-10 pb-20 animate-fade-up">
+        {/* Cabecera de Búsqueda */}
+        <section class="pt-4">
+            <div class="card-surface rounded-3xl p-6 sm:p-9">
+                <div class="max-w-2xl">
+                    <span class="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189]">
+                        Catálogo Global · iTunes & Archivo BackMusic
+                    </span>
+                    <h1 class="font-display text-3xl sm:text-5xl text-[#20202E] leading-tight mt-1">
+                        Explorar discos y artistas
+                    </h1>
+                    <p class="text-xs sm:text-sm text-[var(--text-secondary)] mt-2">
+                        Busca cualquier álbum, EP o banda para abrir su ficha,
+                        escuchar muestras de 30s y registrar tu calificación.
+                    </p>
+                </div>
+
+                {/* Buscador interactivo principal */}
+                <div class="mt-6">
+                    <CatalogSearch client:load initialQuery={initialQuery} />
+                </div>
+
+                {/* Atajos de género / exploración rápida */}
+                <div class="mt-5 pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-semibold text-[var(--text-muted)] mr-1">
+                        Sugerencias:
+                    </span>
+                    {QUICK_TAGS.map((tag) => (
+                        <button
+                            type="button"
+                            data-quick-search={tag.query}
+                            class="px-3 py-1.5 rounded-xl bg-[#FAF9FC] hover:bg-[#20202E] border border-[var(--border-subtle)] hover:border-[#20202E] text-xs font-medium text-[var(--text-secondary)] hover:text-[#F5F3F8] transition-colors cursor-pointer"
+                        >
+                            {tag.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </section>
+    </div>
+</BaseLayout>
+
+<script>
+    // Conectar las píldoras de búsqueda rápida con el input de CatalogSearch
+    document
+        .querySelectorAll<HTMLButtonElement>("[data-quick-search]")
+        .forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const term = btn.dataset.quickSearch || "";
+                const input = document.querySelector<HTMLInputElement>(
+                    'input[type="search"], input[type="text"]',
+                );
+                if (input) {
+                    const nativeInputValueSetter =
+                        Object.getOwnPropertyDescriptor(
+                            window.HTMLInputElement.prototype,
+                            "value",
+                        )?.set;
+                    nativeInputValueSetter?.call(input, term);
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                    input.focus();
+                }
+            });
+        });
+</script>

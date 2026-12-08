@@ -512,119 +512,125 @@ export default function AlbumRater({
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      title="Canción favorita del álbum"
-                      onClick={() => {
-                        const isAlreadyFav = track.tag === 'favorite';
-                        setTracksState((prev) =>
-                          prev.map((t) => {
-                            if (t.trackNumber === track.trackNumber) {
-                              return { ...t, tag: isAlreadyFav ? 'none' : 'favorite' };
-                            }
-                            return t.tag === 'favorite' ? { ...t, tag: 'none' } : t;
-                          })
-                        );
-                      }}
-                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                        track.tag === 'favorite'
-                          ? 'bg-[#F2EDF5] border-[#9E85AB] text-[#7B6189]'
-                          : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
-                      }`}
-                    >
-                      <Star
-                        className={`w-3.5 h-3.5 ${track.tag === 'favorite' ? 'fill-current' : ''}`}
-                      />
-                    </button>
+                                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <button
+                                      type="button"
+                                      disabled={!track.previewUrl}
+                                      onClick={() => togglePreview(track.trackNumber, track.previewUrl)}
+                                      title={
+                                        track.previewUrl
+                                          ? `Escuchar muestra de 30s de ${track.title}`
+                                          : 'Muestra de audio no disponible'
+                                      }
+                                      aria-label={`Escuchar muestra de ${track.title}`}
+                                      className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all shrink-0 ${
+                                        !track.previewUrl
+                                          ? 'bg-[#FAF9FC] border-[var(--border-subtle)] text-[var(--text-muted)]/40 cursor-not-allowed'
+                                          : isPlayingThis
+                                            ? 'bg-[#20202E] text-[#9E85AB] border-[#20202E] cursor-pointer'
+                                            : 'bg-[#FAF9FC] border-[var(--border-subtle)] text-[#7B6189] hover:bg-[#20202E] hover:text-[#9E85AB] cursor-pointer'
+                                      }`}
+                                    >
+                                      {isPlayingThis ? (
+                                        <Pause className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Play className="w-3.5 h-3.5 ml-0.5" />
+                                      )}
+                                    </button>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                          {String(track.trackNumber).padStart(2, '0')}
-                        </span>
-                        <p className="text-sm font-semibold text-[#20202E] truncate">
-                          {track.title}
-                        </p>
-                      </div>
-                      <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                        {formatDuration(track.durationMs)}
-                      </span>
-                    </div>
-                  </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                                          {String(track.trackNumber).padStart(2, '0')}
+                                        </span>
+                                        <p className="text-sm font-semibold text-[#20202E] truncate">
+                                          {track.title}
+                                        </p>
+                                      </div>
+                                      <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                                        {formatDuration(track.durationMs)}
+                                      </span>
+                                    </div>
+                                  </div>
 
-                  {activeTab === 'tracks' && (
-                    <div className="flex items-center justify-between sm:justify-end gap-2 pl-11 sm:pl-0">
-                      <div className="flex items-center gap-1.5 bg-[#FAF9FC] px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)]">
-                        <StarRating10
-                          value={track.score}
-                          onChange={(newScore) => {
-                            if (!isLoggedIn) {
-                              window.location.href = '/login';
-                              return;
-                            }
-                            updateTrack(track.trackNumber, { score: newScore });
-                            if (!status) setStatus('listened');
-                          }}
-                        />
-                        <span className="w-5 text-right font-mono-tabular text-xs font-bold text-[#20202E]">
-                          {track.score !== null ? formatCleanScore(track.score) : '—'}
-                        </span>
-                      </div>
+                                  {activeTab === 'tracks' && (
+                                    <div className="flex items-center justify-between sm:justify-end gap-2 pl-11 sm:pl-0">
+                                      <div className="flex items-center gap-1.5 bg-[#FAF9FC] px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)]">
+                                        <StarRating10
+                                          value={track.score}
+                                          onChange={(newScore) => {
+                                            if (!isLoggedIn) {
+                                              window.location.href = '/login';
+                                              return;
+                                            }
+                                            updateTrack(track.trackNumber, { score: newScore });
+                                            if (!status) setStatus('listened');
+                                          }}
+                                        />
+                                        <span className="w-5 text-right font-mono-tabular text-xs font-bold text-[#20202E]">
+                                          {track.score !== null ? formatCleanScore(track.score) : '—'}
+                                        </span>
+                                      </div>
 
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          title="Pista destacada"
-                          onClick={() =>
-                            updateTrack(track.trackNumber, {
-                              tag: track.tag === 'favorite' ? 'none' : 'favorite',
-                            })
-                          }
-                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                            track.tag === 'favorite'
-                              ? 'bg-[#F2EDF5] border-[#9E85AB] text-[#7B6189]'
-                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
-                          }`}
-                        >
-                          <Star
-                            className={`w-3.5 h-3.5 ${track.tag === 'favorite' ? 'fill-current' : ''}`}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          title="Skip"
-                          onClick={() =>
-                            updateTrack(track.trackNumber, {
-                              tag: track.tag === 'skip' ? 'none' : 'skip',
-                            })
-                          }
-                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                            track.tag === 'skip'
-                              ? 'bg-rose-50 border-rose-300 text-rose-600'
-                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
-                          }`}
-                        >
-                          <SkipForward className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Añadir micro-nota"
-                          onClick={() =>
-                            updateTrack(track.trackNumber, { showNote: !track.showNote })
-                          }
-                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                            track.note
-                              ? 'text-[#7B6189] border-transparent'
-                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
-                          }`}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                                      <div className="flex items-center gap-0.5">
+                                        <button
+                                          type="button"
+                                          title="Canción favorita del álbum"
+                                          onClick={() => {
+                                            const isAlreadyFav = track.tag === 'favorite';
+                                            setTracksState((prev) =>
+                                              prev.map((t) => {
+                                                if (t.trackNumber === track.trackNumber) {
+                                                  return { ...t, tag: isAlreadyFav ? 'none' : 'favorite' };
+                                                }
+                                                return t.tag === 'favorite' ? { ...t, tag: 'none' } : t;
+                                              })
+                                            );
+                                          }}
+                                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                            track.tag === 'favorite'
+                                              ? 'bg-[#F2EDF5] border-[#9E85AB] text-[#7B6189]'
+                                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
+                                          }`}
+                                        >
+                                          <Star
+                                            className={`w-3.5 h-3.5 ${track.tag === 'favorite' ? 'fill-current' : ''}`}
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title="Skip"
+                                          onClick={() =>
+                                            updateTrack(track.trackNumber, {
+                                              tag: track.tag === 'skip' ? 'none' : 'skip',
+                                            })
+                                          }
+                                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                            track.tag === 'skip'
+                                              ? 'bg-rose-50 border-rose-300 text-rose-600'
+                                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
+                                          }`}
+                                        >
+                                          <SkipForward className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title="Añadir micro-nota"
+                                          onClick={() =>
+                                            updateTrack(track.trackNumber, { showNote: !track.showNote })
+                                          }
+                                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                            track.note
+                                              ? 'text-[#7B6189] border-transparent'
+                                              : 'border-transparent text-[var(--text-muted)] hover:text-[#20202E]'
+                                          }`}
+                                        >
+                                          <MessageSquare className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
 
                 {activeTab === 'tracks' && track.showNote && (
                   <div className="mt-2.5 pl-11">

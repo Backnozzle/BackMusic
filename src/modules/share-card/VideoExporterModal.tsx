@@ -211,7 +211,7 @@ export default function VideoExporterModal({
       ctx.textAlign = 'left';
       ctx.fillStyle = tpl.accent;
       ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-      ctx.fillText('BACKMUSIC · REVIEW REEL', 56, 76);
+      ctx.fillText('REVIEW TRACK BY TRACK', 56, 76);
 
       ctx.fillStyle = tpl.muted;
       ctx.font = '600 16px ui-monospace, SFMono-Regular, monospace';

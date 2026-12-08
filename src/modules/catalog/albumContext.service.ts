@@ -14,57 +14,119 @@ export interface AlbumEditorialContext {
   relatedAlbums: RelatedAlbumItem[];
 }
 
-// Caché en memoria del servidor para evitar repetir llamadas a Wikipedia/iTunes
 const editorialCache = new Map<string, { data: AlbumEditorialContext; expiresAt: number }>();
 const CACHE_TTL_MS = 1000 * 60 * 60 * 12; // 12 horas
 
+function normalizeText(str: string): string {
+  return str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isMatchingAlbumPageTitle(pageTitle: string, cleanAlbumTitle: string, artistName: string): boolean {
+  const normPage = normalizeText(pageTitle);
+  const normAlbum = normalizeText(cleanAlbumTitle);
+  const normArtist = normalizeText(artistName);
+
+  // Nunca aceptar la página del artista/banda o discografía
+  if (
+    normPage === normArtist ||
+    normPage.includes('band') ||
+    normPage.includes('banda') ||
+    normPage.includes('discography') ||
+    normPage.includes('discografia') ||
+    normPage.includes('musician') ||
+    normPage.includes('singer')
+  ) {
+    return false;
+  }
+
+  // El título de la página debe contener el título del álbum
+  return (
+    normPage.includes(normAlbum) ||
+    (normAlbum.length >= 6 && normAlbum.includes(normPage) && normPage.length >= 4)
+  );
+}
+
 async function tryWikipediaCandidate(
   lang: 'es' | 'en',
-  query: string,
-  artistFirstWord: string
+  cleanTitle: string,
+  artistName: string
 ): Promise<{ summary: string; sourceUrl: string | null } | null> {
   try {
+    const query =
+      lang === 'es'
+        ? `intitle:"${cleanTitle}" ${artistName}`
+        : `intitle:"${cleanTitle}" ${artistName}`;
+
     const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
       query
-    )}&srlimit=1&format=json`;
+    )}&srlimit=3&format=json`;
 
-    const searchRes = await fetch(searchUrl, { signal: AbortSignal.timeout(1200) });
+    const searchRes = await fetch(searchUrl, { signal: AbortSignal.timeout(1400) });
     if (!searchRes.ok) return null;
 
     const searchData = await searchRes.json();
-    const firstHit = searchData?.query?.search?.[0];
-    if (!firstHit?.title) return null;
+    const hits: { title: string; snippet?: string }[] = searchData?.query?.search || [];
+    if (hits.length === 0) return null;
 
-    const snippetText = `${firstHit.title} ${firstHit.snippet || ''}`.toLowerCase();
-    const isMusicContext =
-      snippetText.includes('álbum') ||
-      snippetText.includes('album') ||
-      snippetText.includes('disco') ||
-      snippetText.includes('canción') ||
-      snippetText.includes('ep');
-
-    if (!snippetText.includes(artistFirstWord) && !isMusicContext) return null;
+    const matchingHit = hits.find((hit) =>
+      isMatchingAlbumPageTitle(hit.title, cleanTitle, artistName)
+    );
+    if (!matchingHit) return null;
 
     const summaryRes = await fetch(
-      `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(firstHit.title)}`,
-      { signal: AbortSignal.timeout(1200) }
+      `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+        matchingHit.title
+      )}`,
+      { signal: AbortSignal.timeout(1400) }
     );
     if (!summaryRes.ok) return null;
 
     const summaryData = await summaryRes.json();
-    if (summaryData?.type === 'standard' && summaryData?.extract) {
-      const sentences = summaryData.extract
-        .split(/(?<=\.)\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .join(' ');
+    if (summaryData?.type !== 'standard' || !summaryData?.extract) return null;
 
-      if (sentences.length > 40) {
-        return {
-          summary: sentences,
-          sourceUrl: summaryData.content_urls?.desktop?.page || null,
-        };
-      }
+    // Verificar también el título final tras redirecciones de Wikipedia
+    if (
+      summaryData.title &&
+      !isMatchingAlbumPageTitle(summaryData.title, cleanTitle, artistName)
+    ) {
+      return null;
+    }
+
+    const lowerExtract = summaryData.extract.toLowerCase();
+    const isAlbumArticle =
+      lowerExtract.includes('álbum') ||
+      lowerExtract.includes('album') ||
+      lowerExtract.includes('ep ') ||
+      lowerExtract.includes('disco') ||
+      lowerExtract.includes('mixtape') ||
+      lowerExtract.includes('soundtrack') ||
+      lowerExtract.includes('banda sonora');
+
+    const normArtist = normalizeText(artistName);
+    const artistTokens = normArtist.split(' ').filter((w) => w.length > 2);
+    const mentionsArtist =
+      artistTokens.length === 0 ||
+      artistTokens.some((token) => normalizeText(summaryData.extract).includes(token));
+
+    if (!isAlbumArticle || !mentionsArtist) return null;
+
+    const sentences = summaryData.extract
+      .split(/(?<=\.)\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' ');
+
+    if (sentences.length > 40) {
+      return {
+        summary: sentences,
+        sourceUrl: summaryData.content_urls?.desktop?.page || null,
+      };
     }
   } catch {
     return null;
@@ -81,12 +143,11 @@ async function fetchWikipediaSummary(
     .replace(/\s*-\s*(EP|Single)$/i, '')
     .trim();
 
-  const artistFirstWord = artistName.toLowerCase().split(' ')[0];
+  if (!cleanTitle) return null;
 
-  // Ejecuta español e inglés en paralelo (tarda máximo 1.2s en vez de 6s)
   const [esResult, enResult] = await Promise.all([
-    tryWikipediaCandidate('es', `${cleanTitle} álbum ${artistName}`, artistFirstWord),
-    tryWikipediaCandidate('en', `${cleanTitle} album ${artistName}`, artistFirstWord),
+    tryWikipediaCandidate('es', cleanTitle, artistName),
+    tryWikipediaCandidate('en', cleanTitle, artistName),
   ]);
 
   return esResult ?? enResult;
@@ -165,7 +226,7 @@ export async function getAlbumEditorialContext(params: {
   artistItunesId?: string | null;
   genre?: string | null;
 }): Promise<AlbumEditorialContext> {
-  const cacheKey = String(params.itunesId);
+  const cacheKey = `v2:${params.itunesId}`;
   const cached = editorialCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;

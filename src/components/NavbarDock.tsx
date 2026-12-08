@@ -150,7 +150,7 @@ export default function NavbarDock({ user, currentPath }: NavbarDockProps) {
           {/* Enlaces centrales */}
           <div className="flex items-center gap-1">
             <a
-              href="/"
+              href="/explorar"
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                 currentPath === '/'
                   ? 'bg-[#9E85AB] text-[#20202E] font-semibold shadow-sm'

@@ -1,23 +1,561 @@
 ---
+import { and, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import CatalogSearch from "../components/CatalogSearch";
+import AlbumShowcaseCarousel, {
+    type ShowcaseAlbum,
+} from "../components/AlbumShowcaseCarousel.astro";
+import { db } from "../core/db";
+import { albumsCache, albumRatings, user } from "../core/db/schema";
+import { formatCleanScore } from "../core/utils/formatScore";
+
+export const prerender = false;
+
+const currentUser =
+    (Astro.locals as { user?: { id: string; name: string } | null }).user ??
+    null;
+
+const [recentCatalogRows, topRatedRows, writtenReviewsRows, userStatsRows] =
+    await Promise.all([
+        // 1. Discos activos recientes en catálogo con su promedio
+        db
+            .select({
+                itunesId: albumsCache.itunesId,
+                title: albumsCache.title,
+                artistName: albumsCache.artistName,
+                coverUrl: albumsCache.coverUrl,
+                releaseYear: albumsCache.releaseYear,
+                avgScore: sql<number | null>`avg(${albumRatings.finalScore})`,
+                ratingsCount: sql<number>`count(${albumRatings.id})::int`,
+            })
+            .from(albumsCache)
+            .leftJoin(albumRatings, eq(albumRatings.albumId, albumsCache.id))
+            .groupBy(albumsCache.id)
+            .orderBy(
+                desc(
+                    sql`coalesce(max(${albumRatings.updatedAt}), to_timestamp(0))`,
+                ),
+                desc(albumsCache.id),
+            )
+            .limit(12),
+
+        // 2. Álbumes mejor puntuados en BackMusic
+        db
+            .select({
+                itunesId: albumsCache.itunesId,
+                title: albumsCache.title,
+                artistName: albumsCache.artistName,
+                coverUrl: albumsCache.coverUrl,
+                releaseYear: albumsCache.releaseYear,
+                avgScore: sql<number>`avg(${albumRatings.finalScore})`,
+                ratingsCount: sql<number>`count(${albumRatings.id})::int`,
+            })
+            .from(albumsCache)
+            .innerJoin(albumRatings, eq(albumRatings.albumId, albumsCache.id))
+            .where(gt(albumRatings.finalScore, "0"))
+            .groupBy(albumsCache.id)
+            .orderBy(
+                desc(sql`avg(${albumRatings.finalScore})`),
+                desc(sql`count(${albumRatings.id})`),
+            )
+            .limit(10),
+
+        // 3. SOLO reseñas escritas reales (sin registros vacíos)
+        db
+            .select({
+                ratingId: albumRatings.id,
+                finalScore: albumRatings.finalScore,
+                reviewText: albumRatings.reviewText,
+                updatedAt: albumRatings.updatedAt,
+                userName: user.name,
+                userImage: user.image,
+                itunesId: albumsCache.itunesId,
+                albumTitle: albumsCache.title,
+                artistName: albumsCache.artistName,
+                coverUrl: albumsCache.coverUrl,
+                releaseYear: albumsCache.releaseYear,
+            })
+            .from(albumRatings)
+            .innerJoin(albumsCache, eq(albumRatings.albumId, albumsCache.id))
+            .innerJoin(user, eq(albumRatings.userId, user.id))
+            .where(
+                and(
+                    isNotNull(albumRatings.reviewText),
+                    sql`length(trim(${albumRatings.reviewText})) > 0`,
+                ),
+            )
+            .orderBy(desc(albumRatings.updatedAt))
+            .limit(9),
+
+        // 4. Estadísticas personales si hay sesión activa
+        currentUser
+            ? db
+                  .select({
+                      totalListened: sql<number>`count(*) filter (where ${albumRatings.status} in ('listened', 'rotating'))::int`,
+                      totalBacklog: sql<number>`count(*) filter (where ${albumRatings.status} = 'backlog')::int`,
+                      avgUserScore: sql<
+                          number | null
+                      >`avg(${albumRatings.finalScore}) filter (where ${albumRatings.finalScore} > 0)`,
+                  })
+                  .from(albumRatings)
+                  .where(eq(albumRatings.userId, currentUser.id))
+            : Promise.resolve([]),
+    ]);
+
+const marqueeAlbums: ShowcaseAlbum[] = recentCatalogRows.map((row) => ({
+    itunesId: row.itunesId,
+    title: row.title,
+    artistName: row.artistName,
+    coverUrl: row.coverUrl,
+    releaseYear: row.releaseYear,
+    avgScore: row.avgScore !== null ? Number(row.avgScore) : null,
+    ratingsCount: row.ratingsCount,
+}));
+
+const topRatedAlbums: ShowcaseAlbum[] = topRatedRows.map((row) => ({
+    itunesId: row.itunesId,
+    title: row.title,
+    artistName: row.artistName,
+    coverUrl: row.coverUrl,
+    releaseYear: row.releaseYear,
+    avgScore: Number(row.avgScore),
+    ratingsCount: row.ratingsCount,
+}));
+
+const myStats = userStatsRows[0] ?? {
+    totalListened: 0,
+    totalBacklog: 0,
+    avgUserScore: null,
+};
 ---
 
-<BaseLayout title="BackMusic — Archivo y Crítica Musical">
-    <section class="text-center max-w-2xl mx-auto pt-4 pb-10 animate-fade-up">
-        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F2EDF5] border border-[#9E85AB]/35 text-xs font-semibold text-[#7B6189] mb-5">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#9E85AB]"></span>
-            <span>Diario de escucha · Pista por pista</span>
-        </div>
-        <h1 class="font-display text-4xl sm:text-6xl text-[#20202E] leading-[1.08] tracking-tight mb-4">
-            Cada álbum tiene una{" "}
-            <span class="italic text-[#7B6189]">arquitectura</span> propia.
-        </h1>
-        <p class="text-sm sm:text-base text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
-            Evalúa canciones individualmente, descubre el arco real de tus
-            discos favoritos y exporta fichas visuales de colección.
-        </p>
-    </section>
+<BaseLayout title="BackMusic — Bitácora y Crítica Musical">
+    <div class="space-y-16 pb-20">
+        {/* BLOQUE 1: BENTO HERO + CARRUSEL CONTINUO */}
+        <section class="pt-4" data-reveal>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Tarjeta Principal Editorial (8 cols) */}
+                <div class="lg:col-span-8 card-surface rounded-3xl p-7 sm:p-10 flex flex-col justify-between relative overflow-hidden group/hero">
+                    <div class="pointer-events-none absolute -right-16 -top-16 w-64 h-64 rounded-full bg-[#F2EDF5] blur-2xl opacity-70 transition-transform duration-700 group-hover/hero:scale-125" />
 
-    <CatalogSearch client:load />
+                    <div class="relative z-10">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2EDF5] text-[#7B6189] text-xs font-semibold">
+                            <svg
+                                class="w-3.5 h-3.5"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                            >
+                                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z" />
+                            </svg>
+                            {currentUser
+                                ? `Hola, ${currentUser.name}`
+                                : "Bitácora · Crítica Track-by-Track"}
+                        </span>
+
+                        <h1 class="font-display text-4xl sm:text-5xl lg:text-[54px] text-[#20202E] leading-[1.06] mt-4 max-w-2xl">
+                            {currentUser
+                                ? "Tu archivo sonoro y las reseñas de la comunidad."
+                                : "Registra, analiza y comparte cada disco que escuchas."}
+                        </h1>
+
+                        <p class="text-sm sm:text-base text-[var(--text-secondary)] mt-3.5 leading-relaxed max-w-xl">
+                            {currentUser
+                                ? "Evalúa pista por pista con ajustes de cohesión, gestiona tus pendientes y exporta tus reseñas en Full HD."
+                                : "Califica álbumes completos o canción por canción, guarda tus pendientes y genera reels verticales en MP4."}
+                        </p>
+                    </div>
+
+                    <div class="relative z-10 mt-7 flex flex-wrap items-center gap-3">
+                        <a
+                            href="/explorar"
+                            class="px-5 py-3 rounded-2xl bg-[#20202E] hover:bg-[#2F2F42] text-[#F5F3F8] text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all duration-300 hover:-translate-y-0.5 shadow-sm"
+                        >
+                            <svg
+                                class="w-4 h-4 text-[#9E85AB]"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                            >
+                                <circle cx="12" cy="12" r="10" />
+                                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+                            </svg>
+                            <span>Explorar catálogo</span>
+                        </a>
+
+                        {currentUser ? (
+                            <a
+                                href="/perfil"
+                                class="px-5 py-3 rounded-2xl bg-[#FAF9FC] hover:bg-[#F2EDF5] border border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-[#20202E] flex items-center gap-2 transition-all duration-300 hover:-translate-y-0.5"
+                            >
+                                <span>Ir a mi perfil</span>
+                                <svg
+                                    class="w-4 h-4 text-[#7B6189]"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                >
+                                    <path d="M7 17L17 7M7 7h10v10" />
+                                </svg>
+                            </a>
+                        ) : (
+                            <a
+                                href="/login"
+                                class="px-5 py-3 rounded-2xl bg-[#FAF9FC] hover:bg-[#F2EDF5] border border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-[#20202E] flex items-center gap-2 transition-all duration-300 hover:-translate-y-0.5"
+                            >
+                                <span>Crear cuenta gratis</span>
+                            </a>
+                        )}
+                    </div>
+                </div>
+
+                {/* Columna Bento Derecha (4 cols): Estadísticas o Pilares */}
+                <div class="lg:col-span-4 grid grid-cols-2 gap-4">
+                    {currentUser ? (
+                        <>
+                            <div class="col-span-2 card-surface rounded-3xl p-6 flex items-center justify-between transition-all duration-300 hover:-translate-y-1 hover:border-[#9E85AB]/50">
+                                <div>
+                                    <span class="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189]">
+                                        Discos escuchados
+                                    </span>
+                                    <span class="block font-mono-tabular text-4xl font-bold text-[#20202E] mt-1">
+                                        {myStats.totalListened}
+                                    </span>
+                                </div>
+                                <span class="w-12 h-12 rounded-2xl bg-[#F2EDF5] text-[#7B6189] flex items-center justify-center">
+                                    <svg
+                                        class="w-6 h-6"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                    >
+                                        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                                        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                                    </svg>
+                                </span>
+                            </div>
+
+                            <div class="card-surface rounded-3xl p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:border-[#9E85AB]/50">
+                                <span class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                    Tu promedio
+                                </span>
+                                <span class="font-mono-tabular text-3xl font-bold text-[#20202E] mt-2">
+                                    {myStats.avgUserScore
+                                        ? formatCleanScore(
+                                              Number(myStats.avgUserScore),
+                                          )
+                                        : "—"}
+                                    <span class="text-xs font-normal text-[var(--text-muted)]">
+                                        {" "}
+                                        /10
+                                    </span>
+                                </span>
+                            </div>
+
+                            <div class="card-surface rounded-3xl p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:border-[#9E85AB]/50">
+                                <span class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                    En lista pendiente
+                                </span>
+                                <span class="font-mono-tabular text-3xl font-bold text-[#7B6189] mt-2">
+                                    {myStats.totalBacklog}
+                                </span>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div class="col-span-2 card-surface rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:border-[#9E85AB]/50">
+                                <span class="font-mono-tabular text-xs font-bold text-[#7B6189]">
+                                    01 · ESTUDIO TRACK-BY-TRACK
+                                </span>
+                                <h2 class="font-display text-2xl text-[#20202E] mt-1.5">
+                                    Calificación con precisión
+                                </h2>
+                                <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                                    Puntúa cada canción, ajusta la cohesión del
+                                    álbum y marca tu pista favorita.
+                                </p>
+                            </div>
+                            <div class="col-span-2 card-surface rounded-3xl p-6 flex flex-col justify-between bg-[#20202E] text-[#F5F3F8] transition-all duration-300 hover:-translate-y-1">
+                                <span class="font-mono-tabular text-xs font-bold text-[#9E85AB]">
+                                    02 · EXPORTACIÓN SOCIAL
+                                </span>
+                                <h2 class="font-display text-2xl text-white mt-1.5">
+                                    Cards PNG y Reels MP4
+                                </h2>
+                                <p class="text-xs text-[#A39EB2] mt-1 leading-relaxed">
+                                    Renderiza videos verticales Full HD
+                                    (1080×1920) listos para compartir.
+                                </p>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {/* Carrusel continuo inferior */}
+            {marqueeAlbums.length > 0 && (
+                <div class="mt-6 card-surface rounded-3xl p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-3 px-1">
+                        <span class="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189]">
+                            Actividad reciente en el catálogo
+                        </span>
+                        <a
+                            href="/explorar"
+                            class="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#20202E] transition-colors"
+                        >
+                            Ver todos →
+                        </a>
+                    </div>
+                    <AlbumShowcaseCarousel
+                        albums={marqueeAlbums}
+                        mode="marquee"
+                    />
+                </div>
+            )}
+        </section>
+
+        {/* BLOQUE 2: MURO MASONRY ESTILO PINTEREST (SOLO RESEÑAS ESCRITAS) */}
+        {writtenReviewsRows.length > 0 && (
+            <section data-reveal>
+                <div class="flex items-end justify-between mb-7">
+                    <div>
+                        <span class="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189]">
+                            Crítica escrita
+                        </span>
+                        <h2 class="font-display text-3xl sm:text-4xl text-[#20202E] mt-0.5">
+                            Reseñas de la comunidad
+                        </h2>
+                    </div>
+                    <span class="hidden sm:inline-block text-xs text-[var(--text-muted)]">
+                        {writtenReviewsRows.length} publicaciones destacadas
+                    </span>
+                </div>
+
+                {/* Columnas Masonry orgánicas (alturas variables según contenido) */}
+                <div class="columns-1 md:columns-2 lg:columns-3 gap-5 space-y-5">
+                    {writtenReviewsRows.map((item, idx) => {
+                        const numericScore = Number(item.finalScore);
+                        const text = (item.reviewText || "").trim();
+                        const isSpotlightCard =
+                            idx % 3 === 0 || text.length > 130;
+
+                        return (
+                            <div
+                                data-reveal
+                                style={`transition-delay: ${Math.min(idx * 70, 350)}ms`}
+                                class="break-inside-avoid"
+                            >
+                                <article class="bm-hover-card card-surface rounded-3xl overflow-hidden group">
+                                    {isSpotlightCard ? (
+                                        <>
+                                            <a
+                                                href={`/album/${item.itunesId}`}
+                                                class="block relative overflow-hidden bg-[#F2EDF5]"
+                                            >
+                                                <img
+                                                    src={item.coverUrl}
+                                                    alt={item.albumTitle}
+                                                    loading="lazy"
+                                                    class="w-full aspect-[4/3] object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                                                />
+                                                <div class="absolute inset-0 bg-gradient-to-t from-[#20202E]/85 via-[#20202E]/20 to-transparent" />
+
+                                                {numericScore > 0 && (
+                                                    <span class="absolute top-3.5 right-3.5 px-2.5 py-1 rounded-xl bg-[#20202E]/90 backdrop-blur-sm text-[#F5F3F8] font-mono-tabular text-xs font-bold shadow-sm">
+                                                        ★{" "}
+                                                        {formatCleanScore(
+                                                            numericScore,
+                                                        )}
+                                                    </span>
+                                                )}
+
+                                                <div class="absolute bottom-3.5 left-4 right-4 text-white">
+                                                    <h3 class="font-display text-2xl leading-tight line-clamp-1">
+                                                        {item.albumTitle}
+                                                    </h3>
+                                                    <p class="text-xs text-white/80 mt-0.5">
+                                                        {item.artistName}
+                                                        {item.releaseYear
+                                                            ? ` · ${item.releaseYear}`
+                                                            : ""}
+                                                    </p>
+                                                </div>
+                                            </a>
+
+                                            <div class="p-5">
+                                                <p class="text-sm text-[#20202E] leading-relaxed">
+                                                    “{text}”
+                                                </p>
+
+                                                <div class="mt-4 pt-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                                                    <div class="flex items-center gap-2 min-w-0">
+                                                        {item.userImage ? (
+                                                            <img
+                                                                src={
+                                                                    item.userImage
+                                                                }
+                                                                alt={
+                                                                    item.userName
+                                                                }
+                                                                class="w-6 h-6 rounded-full object-cover"
+                                                            />
+                                                        ) : (
+                                                            <span class="w-6 h-6 rounded-full bg-[#20202E] text-[#F5F3F8] text-[10px] font-bold flex items-center justify-center">
+                                                                {item.userName
+                                                                    .charAt(0)
+                                                                    .toUpperCase()}
+                                                            </span>
+                                                        )}
+                                                        <span class="font-semibold text-[#20202E] truncate">
+                                                            {item.userName}
+                                                        </span>
+                                                    </div>
+
+                                                    <a
+                                                        href={`/album/${item.itunesId}`}
+                                                        class="text-[11px] font-semibold text-[#7B6189] transition-transform duration-200 group-hover:translate-x-0.5"
+                                                    >
+                                                        Leer ficha →
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <div class="p-5">
+                                            <a
+                                                href={`/album/${item.itunesId}`}
+                                                class="flex items-center gap-3.5"
+                                            >
+                                                <img
+                                                    src={item.coverUrl}
+                                                    alt={item.albumTitle}
+                                                    loading="lazy"
+                                                    class="w-16 h-16 rounded-2xl object-cover border border-[var(--border-subtle)] shrink-0 transition-transform duration-500 ease-out group-hover:scale-105"
+                                                />
+                                                <div class="min-w-0 flex-1">
+                                                    <h3 class="font-display text-xl text-[#20202E] leading-tight truncate group-hover:text-[#7B6189] transition-colors duration-200">
+                                                        {item.albumTitle}
+                                                    </h3>
+                                                    <p class="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                                                        {item.artistName}
+                                                    </p>
+                                                    {numericScore > 0 && (
+                                                        <span class="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-lg bg-[#F2EDF5] text-[#7B6189] font-mono-tabular text-xs font-bold">
+                                                            ★{" "}
+                                                            {formatCleanScore(
+                                                                numericScore,
+                                                            )}{" "}
+                                                            / 10
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </a>
+
+                                            <p class="mt-4 text-sm text-[var(--text-secondary)] leading-relaxed">
+                                                “{text}”
+                                            </p>
+
+                                            <div class="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                                                <div class="flex items-center gap-2 min-w-0">
+                                                    {item.userImage ? (
+                                                        <img
+                                                            src={item.userImage}
+                                                            alt={item.userName}
+                                                            class="w-5 h-5 rounded-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        <span class="w-5 h-5 rounded-full bg-[#20202E] text-[#F5F3F8] text-[10px] font-bold flex items-center justify-center">
+                                                            {item.userName
+                                                                .charAt(0)
+                                                                .toUpperCase()}
+                                                        </span>
+                                                    )}
+                                                    <span class="font-semibold text-[#20202E] truncate">
+                                                        {item.userName}
+                                                    </span>
+                                                </div>
+
+                                                <a
+                                                    href={`/album/${item.itunesId}`}
+                                                    class="text-[11px] font-semibold text-[#7B6189] transition-transform duration-200 group-hover:translate-x-0.5"
+                                                >
+                                                    Ver ficha →
+                                                </a>
+                                            </div>
+                                        </div>
+                                    )}
+                                </article>
+                            </div>
+                        );
+                    })}
+                </div>
+            </section>
+        )}
+
+        {/* BLOQUE 3: MEJOR PUNTUADOS EN BACKMUSIC (CARRUSEL SCROLL-SNAP) */}
+        {topRatedAlbums.length > 0 && (
+            <section data-reveal>
+                <div class="flex items-end justify-between mb-6">
+                    <div>
+                        <span class="text-[11px] font-semibold uppercase tracking-widest text-[#7B6189]">
+                            Consenso editorial
+                        </span>
+                        <h2 class="font-display text-3xl sm:text-4xl text-[#20202E] mt-0.5">
+                            Mejor puntuados en BackMusic
+                        </h2>
+                    </div>
+                </div>
+
+                <AlbumShowcaseCarousel
+                    albums={topRatedAlbums}
+                    mode="snap"
+                    carouselId="top-rated"
+                />
+            </section>
+        )}
+    </div>
 </BaseLayout>
+
+<style is:global>
+    [data-reveal] {
+        opacity: 0;
+        transform: translate3d(0, 18px, 0);
+        transition:
+            opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+            transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    [data-reveal].is-visible {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        [data-reveal] {
+            opacity: 1;
+            transform: none;
+            transition: none;
+        }
+    }
+</style>
+
+<script>
+    const revealElements =
+        document.querySelectorAll<HTMLElement>("[data-reveal]");
+    const observer = new IntersectionObserver(
+        (entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add("is-visible");
+                    observer.unobserve(entry.target);
+                }
+            });
+        },
+        { threshold: 0.08, rootMargin: "0px 0px -30px 0px" },
+    );
+
+    revealElements.forEach((el) => observer.observe(el));
+</script>
